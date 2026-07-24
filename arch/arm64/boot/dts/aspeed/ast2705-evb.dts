@@ -1165,7 +1165,7 @@
 };
 
 &uhci1 {
-	status = "okay";
+	status = "disabled";
 };
 
 &wdt0 {

@@ -769,20 +769,12 @@ static int ncsi_oem_bmc2host_intel(struct ncsi_cmd_arg *nca)
 	else
 		data[5] = 0x02;
 
-	NCSI_FOR_EACH_PACKAGE(nca->ndp, np) {
-		NCSI_FOR_EACH_CHANNEL(np, nc) {
-			if (nca->channel != nc->id)
-				continue;
-			if (nc->version.mf_id != NCSI_OEM_MFR_INTEL_ID) {
-				printk("This NCSI chip not support BMC2host.\n");
-				return -1;
-			}
-
-			nca->data = data;
-			ret = ncsi_xmit_cmd(nca);
-		}
-	}
-
+	nca->data = data;
+	ret = ncsi_xmit_cmd(nca);
+	if (ret)
+		netdev_err(nca->ndp->ndev.dev,
+			   "NCSI: Failed to transmit cmd 0x%x during configure\n",
+			   nca->type);
 	return ret;
 }
 
@@ -1114,14 +1106,16 @@ static void ncsi_configure_channel(struct ncsi_dev_priv *ndp)
 					nd->state = ncsi_dev_state_config_clear_vids;
 			break;
 	case ncsi_dev_state_config_oem_bmc2host:
+		if (nc->version.mf_id == NCSI_OEM_MFR_INTEL_ID) {
 			nca.type = NCSI_PKT_CMD_OEM;
 			nca.package = np->id;
 			nca.channel = nc->id;
 			ndp->pending_req_num = 1;
-			ret = ncsi_oem_bmc2host_intel(&nca);
-
-			if (ret)
-					goto error;
+			ncsi_oem_bmc2host_intel(&nca);
+		}
+		else {
+			netdev_warn(dev, "NCSI: not an Intel NIC, skipping OEM BMC2HOST command\n");
+		}
 
 		nd->state = IS_ENABLED(CONFIG_NCSI_OEM_CMD_GET_MAC)
 			  ? ncsi_dev_state_config_oem_gma

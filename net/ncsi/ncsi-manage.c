@@ -749,6 +749,43 @@ static int ncsi_oem_keep_phy_intel(struct ncsi_cmd_arg *nca)
 	return ret;
 }
 
+static int ncsi_oem_bmc2host_intel(struct ncsi_cmd_arg *nca)
+{
+	unsigned char data[NCSI_OEM_INTEL_BMC2HOST_LEN];
+	struct ncsi_package *np;
+	struct ncsi_channel *nc;
+	int ret = 0;
+
+	nca->payload = NCSI_OEM_INTEL_BMC2HOST_LEN;
+
+	memset(data, 0, NCSI_OEM_INTEL_BMC2HOST_LEN);
+	*(unsigned int *)data = ntohl((__force __be32)NCSI_OEM_MFR_INTEL_ID);
+
+	data[4] = NCSI_OEM_INTEL_CMD_BMC2HOST;
+	if (IS_ENABLED(CONFIG_NCSI_OEM_CMD_INTEL_BMC2HOST))
+		data[5] = 0x01;
+	else if (IS_ENABLED(CONFIG_NCSI_OEM_CMD_INTEL_BOTH))
+		data[5] = 0x03;
+	else
+		data[5] = 0x02;
+
+	NCSI_FOR_EACH_PACKAGE(nca->ndp, np) {
+		NCSI_FOR_EACH_CHANNEL(np, nc) {
+			if (nca->channel != nc->id)
+				continue;
+			if (nc->version.mf_id != NCSI_OEM_MFR_INTEL_ID) {
+				printk("This NCSI chip not support BMC2host.\n");
+				return -1;
+			}
+
+			nca->data = data;
+			ret = ncsi_xmit_cmd(nca);
+		}
+	}
+
+	return ret;
+}
+
 /* NCSI OEM Command APIs */
 static int ncsi_oem_gma_handler_bcm(struct ncsi_cmd_arg *nca)
 {
@@ -1066,6 +1103,25 @@ static void ncsi_configure_channel(struct ncsi_dev_priv *ndp)
 				   "NCSI: Failed to transmit CMD_CIS\n");
 			goto error;
 		}
+
+		if (IS_ENABLED(CONFIG_NCSI_OEM_CMD_INTEL_BMC2HOST) 
+			|| IS_ENABLED(CONFIG_NCSI_OEM_CMD_INTEL_BOTH) 
+			|| IS_ENABLED(CONFIG_NCSI_OEM_CMD_INTEL_BMC2NET))
+					nd->state = ncsi_dev_state_config_oem_bmc2host;
+			else if (IS_ENABLED(CONFIG_NCSI_OEM_CMD_GET_MAC))
+					nd->state = ncsi_dev_state_config_oem_gma;
+			else
+					nd->state = ncsi_dev_state_config_clear_vids;
+			break;
+	case ncsi_dev_state_config_oem_bmc2host:
+			nca.type = NCSI_PKT_CMD_OEM;
+			nca.package = np->id;
+			nca.channel = nc->id;
+			ndp->pending_req_num = 1;
+			ret = ncsi_oem_bmc2host_intel(&nca);
+
+			if (ret)
+					goto error;
 
 		nd->state = IS_ENABLED(CONFIG_NCSI_OEM_CMD_GET_MAC)
 			  ? ncsi_dev_state_config_oem_gma

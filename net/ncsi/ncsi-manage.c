@@ -752,8 +752,6 @@ static int ncsi_oem_keep_phy_intel(struct ncsi_cmd_arg *nca)
 static int ncsi_oem_bmc2host_intel(struct ncsi_cmd_arg *nca)
 {
 	unsigned char data[NCSI_OEM_INTEL_BMC2HOST_LEN];
-	struct ncsi_package *np;
-	struct ncsi_channel *nc;
 	int ret = 0;
 
 	nca->payload = NCSI_OEM_INTEL_BMC2HOST_LEN;

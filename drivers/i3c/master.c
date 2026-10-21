@@ -2039,8 +2039,7 @@ int i3c_master_do_daa(struct i3c_master_controller *master)
 
 		master->init_done = false;
 		ret = i3c_master_sethid_locked(master);
-		if (!ret || ret == I3C_ERROR_M2)
-			ret = i3c_master_setaasa_locked(master);
+		ret = i3c_master_setaasa_locked(master);
 		master->init_done = init_done;
 	} else {
 		ret = master->ops->do_daa(master);
@@ -2050,16 +2049,7 @@ int i3c_master_do_daa(struct i3c_master_controller *master)
 	if (ret && ret != I3C_ERROR_M2)
 		return ret;
 
-<<<<<<< HEAD
 	i3c_master_register_new_i3c_devs(master);
-=======
-	/* M2 just means no active devices acked; the DAA itself succeeded. */
-	ret = 0;
-
-	queue_work(master->wq, &master->reg_work);
-out:
-	i3c_master_rpm_put(master);
->>>>>>> 34c61adb55d2 (i3c: master: fix positive I3C_ERROR_M2 leaking out of do_daa_ext())
 
 	return 0;
 }

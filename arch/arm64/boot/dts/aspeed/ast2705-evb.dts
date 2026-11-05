@@ -236,6 +236,10 @@
 	status = "okay";
 };
 
+&cptra_mci {
+	status = "okay";
+};
+
 &mctp0 {
 	status = "okay";
 	memory-region = <&mctp0_reserved>;
@@ -264,7 +268,7 @@
 };
 
 &adc0 {
-	aspeed,int-vref-microvolt = <2500000>;
+	aspeed,int-vref-microvolt = <1200000>;
 	status = "okay";
 
 	pinctrl-names = "default";
@@ -275,7 +279,7 @@
 };
 
 &adc1 {
-	aspeed,int-vref-microvolt = <2500000>;
+	aspeed,int-vref-microvolt = <1200000>;
 	status = "okay";
 
 	pinctrl-names = "default";
@@ -1252,6 +1256,10 @@
 };
 
 &otp {
+	status = "okay";
+};
+
+&rng {
 	status = "okay";
 };
 

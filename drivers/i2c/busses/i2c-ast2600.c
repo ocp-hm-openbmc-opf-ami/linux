@@ -30,6 +30,9 @@
 #define AST2600_I2CG_OWNER		0x08
 #define AST2600_I2CG_CTRL		0x0C
 #define AST2600_I2CG_CLK_DIV_CTRL	0x10
+#define AST2600_I2CG_SRAM_CTRL	0x14
+#define AST2600_I2CG_SRAM_CTRL1	0x18
+#define AST2600_I2CG_SRAM_SETTING 0x66666666
 
 #define AST2600_I2CG_SLAVE_PKT_NAK	BIT(4)
 #define AST2600_I2CG_M_S_SEPARATE_INTR	BIT(3)
@@ -313,6 +316,7 @@ enum xfer_mode {
 enum i2c_version {
 	AST2600,
 	AST2700,
+	AST2705,
 };
 
 struct i2c_divisor {
@@ -598,6 +602,10 @@ static void ast2700_i2c_get_target(struct ast2600_i2c_bus *i2c_bus, u8 addr)
 	u8 i = 0;
 	bool target_find = false;
 
+	/* ast2705 design is differnet with ast2700*/
+	if (i2c_bus->version == AST2705)
+		addr = addr >> 1;
+
 	/* find target by address */
 	for (i = 0; i < AST2600_I2C_TARGET_COUNT; i++) {
 		if (i2c_bus->multi_target[i]) {
@@ -637,10 +645,6 @@ static void ast2700_i2c_target_packet_dma_irq(struct ast2600_i2c_bus *i2c_bus, u
 		writel(ac_timing, i2c_bus->reg_base + AST2600_I2CC_AC_TIMING);
 		ac_timing |= AST2700_I2CC_TTIMEOUT(i2c_bus->timeout);
 		writel(ac_timing, i2c_bus->reg_base + AST2600_I2CC_AC_TIMING);
-		cmd = TARGET_TRIGGER_CMD | AST2600_I2CS_RX_DMA_EN;
-		writel(AST2600_I2CS_SET_RX_DMA_LEN(I2C_TARGET_MSG_BUF_SIZE),
-		       i2c_bus->reg_base + AST2600_I2CS_DMA_LEN);
-		writel(cmd, i2c_bus->reg_base + AST2600_I2CS_CMD_STS);
 		/* clear sirq log */
 		while ((sirq_log = readl(i2c_bus->reg_base + AST2700_I2CC_SIRQ_LOG))) {
 			/* assign the target client*/
@@ -655,15 +659,15 @@ static void ast2700_i2c_target_packet_dma_irq(struct ast2600_i2c_bus *i2c_bus, u
 			i2c_slave_event(i2c_bus->target, I2C_SLAVE_STOP, &value);
 			i2c_bus->target = NULL;
 		}
+		cmd = TARGET_TRIGGER_CMD | AST2600_I2CS_RX_DMA_EN;
+		writel(AST2600_I2CS_SET_RX_DMA_LEN(I2C_TARGET_MSG_BUF_SIZE),
+		       i2c_bus->reg_base + AST2600_I2CS_DMA_LEN);
+		writel(cmd, i2c_bus->reg_base + AST2600_I2CS_CMD_STS);
 		return;
 	}
 
 	if (sts & AST2600_I2CS_ABNOR_STOP) {
 		dev_err(i2c_bus->dev, "The target abnomal protocol occurs isr: 0x%08x.\n", isr);
-		cmd = TARGET_TRIGGER_CMD | AST2600_I2CS_RX_DMA_EN;
-		writel(AST2600_I2CS_SET_RX_DMA_LEN(I2C_TARGET_MSG_BUF_SIZE),
-		       i2c_bus->reg_base + AST2600_I2CS_DMA_LEN);
-		writel(cmd, i2c_bus->reg_base + AST2600_I2CS_CMD_STS);
 		/* clear sirq log */
 		while ((sirq_log = readl(i2c_bus->reg_base + AST2700_I2CC_SIRQ_LOG))) {
 			/* assign the target client*/
@@ -678,6 +682,10 @@ static void ast2700_i2c_target_packet_dma_irq(struct ast2600_i2c_bus *i2c_bus, u
 			i2c_slave_event(i2c_bus->target, I2C_SLAVE_STOP, &value);
 			i2c_bus->target = NULL;
 		}
+		cmd = TARGET_TRIGGER_CMD | AST2600_I2CS_RX_DMA_EN;
+		writel(AST2600_I2CS_SET_RX_DMA_LEN(I2C_TARGET_MSG_BUF_SIZE),
+		       i2c_bus->reg_base + AST2600_I2CS_DMA_LEN);
+		writel(cmd, i2c_bus->reg_base + AST2600_I2CS_CMD_STS);
 		return;
 	}
 
@@ -1077,7 +1085,6 @@ static void ast2700_i2c_target_packet_buff_irq(struct ast2600_i2c_bus *i2c_bus, 
 		writel(ac_timing, i2c_bus->reg_base + AST2600_I2CC_AC_TIMING);
 		ac_timing |= AST2700_I2CC_TTIMEOUT(i2c_bus->timeout);
 		writel(ac_timing, i2c_bus->reg_base + AST2600_I2CC_AC_TIMING);
-		writel(TARGET_TRIGGER_CMD, i2c_bus->reg_base + AST2600_I2CS_CMD_STS);
 		/* clear sirq log */
 		while ((sirq_log = readl(i2c_bus->reg_base + AST2700_I2CC_SIRQ_LOG))) {
 			/* assign the target client*/
@@ -1092,13 +1099,14 @@ static void ast2700_i2c_target_packet_buff_irq(struct ast2600_i2c_bus *i2c_bus, 
 			i2c_slave_event(i2c_bus->target, I2C_SLAVE_STOP, &value);
 			i2c_bus->target = NULL;
 		}
+		cmd = TARGET_TRIGGER_CMD | AST2600_I2CS_RX_DMA_EN;
+		writel(cmd, i2c_bus->reg_base + AST2600_I2CS_CMD_STS);
 		i2c_bus->target_operate = 0;
 		return;
 	}
 
 	if (sts & AST2600_I2CS_ABNOR_STOP) {
 		dev_err(i2c_bus->dev, "The target abnomal protocol occurs isr: 0x%08x.\n", isr);
-		writel(TARGET_TRIGGER_CMD, i2c_bus->reg_base + AST2600_I2CS_CMD_STS);
 		/* clear sirq log */
 		while ((sirq_log = readl(i2c_bus->reg_base + AST2700_I2CC_SIRQ_LOG))) {
 			/* assign the target client*/
@@ -1113,6 +1121,8 @@ static void ast2700_i2c_target_packet_buff_irq(struct ast2600_i2c_bus *i2c_bus, 
 			i2c_slave_event(i2c_bus->target, I2C_SLAVE_STOP, &value);
 			i2c_bus->target = NULL;
 		}
+		cmd = TARGET_TRIGGER_CMD | AST2600_I2CS_RX_DMA_EN;
+		writel(cmd, i2c_bus->reg_base + AST2600_I2CS_CMD_STS);
 		i2c_bus->target_operate = 0;
 		return;
 	}
@@ -1273,8 +1283,8 @@ static void ast2700_i2c_target_packet_buff_irq(struct ast2600_i2c_bus *i2c_bus, 
 			if (!i2c_bus->target)
 				ast2700_i2c_get_target(i2c_bus, sirq_log >> SLAVE_ADDR_SHIFT);
 			if (i2c_bus->target) {
-				i2c_slave_event(i2c_bus->target, I2C_SLAVE_WRITE_REQUESTED,
-						&i2c_bus->target_dma_buf[0]);
+				value = readb(i2c_bus->buf_base + 0x30);
+				i2c_slave_event(i2c_bus->target, I2C_SLAVE_WRITE_REQUESTED, &value);
 			}
 			sirq_log = readl(i2c_bus->reg_base + AST2700_I2CC_SIRQ_LOG);
 		}
@@ -1555,8 +1565,6 @@ static void ast2700_i2c_target_packet_buff_irq(struct ast2600_i2c_bus *i2c_bus, 
 
 	if ((sts & AST2600_I2CS_STOP) && !(sts & AST2600_I2CS_SLAVE_PENDING))
 		i2c_bus->target_operate = 0;
-	else
-		i2c_bus->previous_idx = AST2600_I2CS_GET_TARGET(sts);
 }
 
 static void ast2600_i2c_target_packet_dma_irq(struct ast2600_i2c_bus *i2c_bus, u32 sts)
@@ -2424,12 +2432,12 @@ static void ast2600_i2c_controller_packet_irq(struct ast2600_i2c_bus *i2c_bus, u
 		if (msg->flags & I2C_M_RECV_LEN) {
 			u8 recv_len = 0;
 
-			if (i2c_bus->version == AST2700) {
-				recv_len = AST2700_I2CC_GET_BUFF(readl(i2c_bus->reg_base
-											   + BYTE_DATA_LOG));
-			} else {
+			if (i2c_bus->version == AST2600) {
 				recv_len = AST2600_I2CC_GET_RX_BUFF(readl(i2c_bus->reg_base
 											   + AST2600_I2CC_STS_AND_BUFF));
+			} else {
+				recv_len = AST2700_I2CC_GET_BUFF(readl(i2c_bus->reg_base
+											   + BYTE_DATA_LOG));
 			}
 
 			msg->len = min_t(unsigned int, recv_len, I2C_SMBUS_BLOCK_MAX);
@@ -2634,13 +2642,11 @@ static int ast2600_i2c_init(struct ast2600_i2c_bus *i2c_bus)
 					      &i2c_bus->debounce_level)) {
 			u32 debounce_level = 0;
 
-			/* AST2700 support manual debounce setting */
-			if (i2c_bus->version == AST2700) {
-				if (i2c_bus->debounce_level > AST2700_DEBOUNCE_LEVEL_MAX)
-					i2c_bus->debounce_level = AST2700_DEBOUNCE_LEVEL_MAX;
-				if (i2c_bus->debounce_level < AST2700_DEBOUNCE_LEVEL_MIN)
-					i2c_bus->debounce_level = AST2700_DEBOUNCE_LEVEL_MIN;
-			}
+			/* AST270x support manual debounce setting */
+			if (i2c_bus->debounce_level > AST2700_DEBOUNCE_LEVEL_MAX)
+				i2c_bus->debounce_level = AST2700_DEBOUNCE_LEVEL_MAX;
+			if (i2c_bus->debounce_level < AST2700_DEBOUNCE_LEVEL_MIN)
+				i2c_bus->debounce_level = AST2700_DEBOUNCE_LEVEL_MIN;
 
 			debounce_level = readl(i2c_bus->reg_base + MSIC2_CONFIG)
 			& ~(AST2700_DEBOUNCE_MASK);
@@ -2657,7 +2663,7 @@ static int ast2600_i2c_init(struct ast2600_i2c_bus *i2c_bus)
 	/* disable target address */
 	writel(0, i2c_bus->reg_base + AST2600_I2CS_ADDR_CTRL);
 
-	if (i2c_bus->version == AST2700 && i2c_bus->mode == BUFF_MODE) {
+	if (i2c_bus->version != AST2600 && i2c_bus->mode == BUFF_MODE) {
 		writel(0x00, i2c_bus->reg_base + AST2600_I2CM_TX_DMA);
 		writel(0x00, i2c_bus->reg_base + AST2600_I2CM_TX_DMA_H);
 		writel(0x10, i2c_bus->reg_base + AST2600_I2CM_RX_DMA);
@@ -2688,7 +2694,7 @@ static int ast2600_i2c_init(struct ast2600_i2c_bus *i2c_bus)
 	}
 
 	/* Clear Interrupt */
-	writel(GENMASK(27, 0), i2c_bus->reg_base + AST2600_I2CM_ISR);
+	writel(GENMASK(31, 0), i2c_bus->reg_base + AST2600_I2CM_ISR);
 
 #if IS_ENABLED(CONFIG_I2C_SLAVE)
 	/* for memory buffer initial */
@@ -2700,7 +2706,7 @@ static int ast2600_i2c_init(struct ast2600_i2c_bus *i2c_bus)
 			return -ENOMEM;
 	}
 
-	writel(GENMASK(27, 0), i2c_bus->reg_base + AST2600_I2CS_ISR);
+	writel(GENMASK(31, 0), i2c_bus->reg_base + AST2600_I2CS_ISR);
 
 	if (i2c_bus->mode == BYTE_MODE)
 		writel(GENMASK(15, 0), i2c_bus->reg_base + AST2600_I2CS_IER);
@@ -2795,7 +2801,7 @@ static int ast2600_i2c_reg_target(struct i2c_client *client)
 		       i2c_bus->reg_base + AST2600_I2CS_DMA_LEN);
 	} else if (i2c_bus->mode == BUFF_MODE) {
 		cmd = TARGET_TRIGGER_CMD;
-		if (i2c_bus->version == AST2700) {
+		if (i2c_bus->version != AST2600) {
 			writel(AST2600_I2CS_SET_RX_DMA_LEN(i2c_bus->buf_size),
 			       i2c_bus->reg_base + AST2600_I2CS_DMA_LEN);
 			cmd |= AST2600_I2CS_RX_DMA_EN;
@@ -2905,22 +2911,27 @@ static int ast2600_i2c_probe(struct platform_device *pdev)
 	regmap_read(i2c_bus->global_regs, AST2600_I2CG_CTRL, &global_ctrl);
 	if ((global_ctrl & AST2600_GLOBAL_INIT) != AST2600_GLOBAL_INIT) {
 		regmap_write(i2c_bus->global_regs, AST2600_I2CG_CTRL, AST2600_GLOBAL_INIT);
-		if (i2c_bus->version == AST2600)
+		if (i2c_bus->version == AST2600) {
 			regmap_write(i2c_bus->global_regs,
 				     AST2600_I2CG_CLK_DIV_CTRL, AST2600_I2CCG_DIV_CTRL);
-		else
+		} else {
 			regmap_write(i2c_bus->global_regs,
 				     AST2600_I2CG_CLK_DIV_CTRL, AST2700_I2CCG_DIV_CTRL);
+			regmap_write(i2c_bus->global_regs,
+				     AST2600_I2CG_SRAM_CTRL, AST2600_I2CG_SRAM_SETTING);
+			regmap_write(i2c_bus->global_regs,
+				     AST2600_I2CG_SRAM_CTRL1, AST2600_I2CG_SRAM_SETTING);
+		}
 	}
 
-	if (i2c_bus->version == AST2700) {
-		i2c_bus->ac_timing_config = ast2700_i2c_ac_timing_config;
-		i2c_bus->irq_err_to_errno = ast2700_i2c_irq_err_to_errno;
-		i2c_bus->irq_clear = ast2700_i2c_irq_clear;
-	} else {
+	if (i2c_bus->version == AST2600) {
 		i2c_bus->ac_timing_config = ast2600_i2c_ac_timing_config;
 		i2c_bus->irq_err_to_errno = ast2600_i2c_irq_err_to_errno;
 		i2c_bus->irq_clear = ast2600_i2c_irq_clear;
+	} else {
+		i2c_bus->ac_timing_config = ast2700_i2c_ac_timing_config;
+		i2c_bus->irq_err_to_errno = ast2700_i2c_irq_err_to_errno;
+		i2c_bus->irq_clear = ast2700_i2c_irq_clear;
 	}
 
 	/* Default BUFF mode, allow override */
@@ -2945,7 +2956,15 @@ static int ast2600_i2c_probe(struct platform_device *pdev)
 	i2c_bus->dev = dev;
 	i2c_bus->multi_master = device_property_read_bool(dev, "multi-master");
 
-	if (i2c_bus->version == AST2700) {
+	if (i2c_bus->version == AST2600) {
+		if (i2c_bus->mode == BUFF_MODE) {
+			i2c_bus->buf_base = devm_platform_get_and_ioremap_resource(pdev, 1, &res);
+			if (IS_ERR(i2c_bus->buf_base))
+				i2c_bus->mode = BYTE_MODE;
+			else
+				i2c_bus->buf_size = resource_size(res) / 2;
+		}
+	} else {
 		/* select the transfer method*/
 		u32 xfer_type = readl(i2c_bus->reg_base + I2CC_VERSION_CTRL);
 
@@ -2968,14 +2987,6 @@ static int ast2600_i2c_probe(struct platform_device *pdev)
 			}
 		}
 		writel(xfer_type, i2c_bus->reg_base + I2CC_VERSION_CTRL);
-	} else {
-		if (i2c_bus->mode == BUFF_MODE) {
-			i2c_bus->buf_base = devm_platform_get_and_ioremap_resource(pdev, 1, &res);
-			if (IS_ERR(i2c_bus->buf_base))
-				i2c_bus->mode = BYTE_MODE;
-			else
-				i2c_bus->buf_size = resource_size(res) / 2;
-		}
 	}
 
 	switch (i2c_bus->mode) {
@@ -2985,12 +2996,12 @@ static int ast2600_i2c_probe(struct platform_device *pdev)
 		break;
 	case BUFF_MODE:
 	default:
-		if (i2c_bus->version == AST2700) {
-			i2c_bus->setup_tx = ast2700_i2c_setup_buff_tx;
-			i2c_bus->setup_rx = ast2700_i2c_setup_buff_rx;
-		} else {
+		if (i2c_bus->version == AST2600) {
 			i2c_bus->setup_tx = ast2600_i2c_setup_buff_tx;
 			i2c_bus->setup_rx = ast2600_i2c_setup_buff_rx;
+		} else {
+			i2c_bus->setup_tx = ast2700_i2c_setup_buff_tx;
+			i2c_bus->setup_rx = ast2700_i2c_setup_buff_rx;
 		}
 		break;
 	case BYTE_MODE:
@@ -3002,17 +3013,17 @@ static int ast2600_i2c_probe(struct platform_device *pdev)
 #if IS_ENABLED(CONFIG_I2C_SLAVE)
 	switch (i2c_bus->mode) {
 	case DMA_MODE:
-		if (i2c_bus->version == AST2700)
-			i2c_bus->target_packet_irq = ast2700_i2c_target_packet_dma_irq;
-		else
+		if (i2c_bus->version == AST2600)
 			i2c_bus->target_packet_irq = ast2600_i2c_target_packet_dma_irq;
+		else
+			i2c_bus->target_packet_irq = ast2700_i2c_target_packet_dma_irq;
 		break;
 	case BUFF_MODE:
 	default:
-		if (i2c_bus->version == AST2700)
-			i2c_bus->target_packet_irq = ast2700_i2c_target_packet_buff_irq;
-		else
+		if (i2c_bus->version == AST2600)
 			i2c_bus->target_packet_irq = ast2600_i2c_target_packet_buff_irq;
+		else
+			i2c_bus->target_packet_irq = ast2700_i2c_target_packet_buff_irq;
 		break;
 	case BYTE_MODE:
 		i2c_bus->target_byte_irq = ast2600_i2c_target_byte_irq;
@@ -3114,6 +3125,7 @@ static void ast2600_i2c_remove(struct platform_device *pdev)
 static const struct of_device_id ast2600_i2c_of_match[] = {
 	{ .compatible = "aspeed,ast2600-i2cv2",  .data = (const void *)AST2600, },
 	{ .compatible = "aspeed,ast2700-i2c",  .data = (const void *)AST2700, },
+	{ .compatible = "aspeed,ast2705-i2c",  .data = (const void *)AST2705, },
 	{}
 };
 MODULE_DEVICE_TABLE(of, ast2600_i2c_of_match);

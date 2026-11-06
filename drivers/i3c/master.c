@@ -2039,7 +2039,8 @@ int i3c_master_do_daa(struct i3c_master_controller *master)
 
 		master->init_done = false;
 		ret = i3c_master_sethid_locked(master);
-		ret = i3c_master_setaasa_locked(master);
+		if (!ret || ret == I3C_ERROR_M2)
+			ret = i3c_master_setaasa_locked(master);
 		master->init_done = init_done;
 	} else {
 		ret = master->ops->do_daa(master);
@@ -2048,6 +2049,10 @@ int i3c_master_do_daa(struct i3c_master_controller *master)
 
 	if (ret && ret != I3C_ERROR_M2)
 		return ret;
+
+	/* M2 just means no active devices acked; the DAA itself succeeded. */
+	if (ret == I3C_ERROR_M2)
+		return 0;
 
 	i3c_master_register_new_i3c_devs(master);
 

@@ -151,10 +151,8 @@ static int mctp_pcie_vdm_xmit(struct net_device *ndev, struct sk_buff *skb)
 	rc = vdm_dev->callback_ops->send_packet(vdm_dev->dev, skb->data, payload_len_dw * sizeof(u32));
 
 	if (rc) {
-		pr_err("%s: failed to send packet, rc %d\n", __func__, rc);
+		pr_debug("%s: failed to send packet, rc %d\n", __func__, rc);
 		stats->tx_errors++;
-		if (rc != -ENOSPC && rc != -EBUSY)
-			stats->tx_dropped++;
 	} else {
 		stats->tx_packets++;
 		stats->tx_bytes += (skb->len - sizeof(struct mctp_pcie_vdm_hdr));
@@ -170,15 +168,21 @@ static netdev_tx_t mctp_pcie_vdm_start_xmit(struct sk_buff *skb,
 	pr_debug("%s: skb len %u\n", __func__, skb->len);
 
 	if (skb) {
+		if (!netif_running(ndev) || !netif_carrier_ok(ndev)) {
+			pr_debug_ratelimited("%s: net device %s carrier/link down, dropping packet\n",
+				__func__, ndev->name);
+			ndev->stats.tx_dropped++;
+			dev_kfree_skb_any(skb);
+			return NETDEV_TX_OK;
+		}
+
 		rc = mctp_pcie_vdm_xmit(ndev, skb);
-		if (rc)
-			pr_debug("%s: failed to send packet, rc %d\n", __func__, rc);
-		/*
-		 * Always drop the skb instead of returning NETDEV_TX_BUSY on
-		 * failure, since returning BUSY causes the qdisc to requeue
-		 * and retry the same packet indefinitely.
-		 */
-		kfree_skb(skb);
+		if (rc) {
+			pr_warn_ratelimited("%s: failed to send packet, rc %d\n", __func__, rc);
+			dev_kfree_skb_any(skb);
+		} else {
+			dev_consume_skb_any(skb);
+		}
 	}
 	return NETDEV_TX_OK;
 }
@@ -241,23 +245,32 @@ static void mctp_pcie_vdm_net_setup(struct net_device *ndev)
 
 	ndev->netdev_ops = &mctp_pcie_vdm_net_ops;
 	ndev->header_ops = &mctp_pcie_vdm_net_hdr_ops;
+
+	/* The transport driver raises carrier after validating the PCIe link. */
+	netif_carrier_off(ndev);
 }
 
-static int mctp_pcie_vdm_add_net_dev(struct net_device **dev, const char *ifname)
+static int mctp_pcie_vdm_add_net_dev(struct net_device **dev,
+				     struct device *parent,
+				     const struct mctp_pcie_vdm_ops *ops,
+				     const char *ifname)
 {
 	struct net_device *ndev = alloc_netdev(sizeof(struct mctp_pcie_vdm_dev),
 					       ifname ? ifname : "mctppci%d",
 					       NET_NAME_UNKNOWN,
 					       mctp_pcie_vdm_net_setup);
+	struct mctp_pcie_vdm_dev *vdm_dev;
+	int rc;
 
 	if (!ndev) {
 		pr_err("%s: failed to allocate net device\n", __func__);
 		return -ENOMEM;
 	}
-	dev_net_set(ndev, current->nsproxy->net_ns);
 
-	*dev = ndev;
-	int rc;
+	vdm_dev = netdev_priv(ndev);
+	vdm_dev->dev = parent;
+	vdm_dev->callback_ops = ops;
+	dev_net_set(ndev, current->nsproxy->net_ns);
 
 	rc = mctp_register_netdev(ndev, NULL, MCTP_PHYS_BINDING_PCIE_VDM);
 	if (rc) {
@@ -265,7 +278,10 @@ static int mctp_pcie_vdm_add_net_dev(struct net_device **dev, const char *ifname
 		free_netdev(ndev);
 		return rc;
 	}
-	return rc;
+
+	*dev = ndev;
+
+	return 0;
 }
 
 void mctp_pcie_vdm_receive_packet(struct net_device *ndev)
@@ -330,18 +346,13 @@ struct net_device *mctp_pcie_vdm_add_dev(struct device *dev,
 					 const char *ifname)
 {
 	struct net_device *ndev;
-	struct mctp_pcie_vdm_dev *vdm_dev;
 	int rc;
 
-	rc = mctp_pcie_vdm_add_net_dev(&ndev, ifname);
+	rc = mctp_pcie_vdm_add_net_dev(&ndev, dev, ops, ifname);
 	if (rc) {
 		pr_err("%s: failed to add net device\n", __func__);
 		return ERR_PTR(rc);
 	}
-
-	vdm_dev = netdev_priv(ndev);
-	vdm_dev->dev = dev;
-	vdm_dev->callback_ops = ops;
 
 	return ndev;
 }
@@ -349,12 +360,12 @@ EXPORT_SYMBOL_GPL(mctp_pcie_vdm_add_dev);
 
 void mctp_pcie_vdm_remove_dev(struct net_device *vdm_dev)
 {
-	pr_debug("%s: removing vdm_dev %s\n", __func__, vdm_dev->name);
+	if (!vdm_dev)
+		return;
 
-	if (vdm_dev) {
-		mctp_unregister_netdev(vdm_dev);
-		free_netdev(vdm_dev);
-	}
+	pr_debug("%s: removing vdm_dev %s\n", __func__, vdm_dev->name);
+	mctp_unregister_netdev(vdm_dev);
+	free_netdev(vdm_dev);
 }
 EXPORT_SYMBOL_GPL(mctp_pcie_vdm_remove_dev);
 

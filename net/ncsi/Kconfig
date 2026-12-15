@@ -55,3 +55,29 @@ config NCSI_AMI_ASYNC_RESET
 	help
 	  This feature detects asynchronous reset on the network controller and reconfigures the link, 
 	  a Kernel Timer will be invoked to periodically issue Get Link Status command to the Network Controller.
+
+choice
+       prompt "Intel OEM NCSI command traffic mode"
+       depends on NET_NCSI
+       default NCSI_OEM_CMD_INTEL_BOTH
+       help
+         Select the traffic mode supported by Intel OEM NCSI commands.
+
+config NCSI_OEM_CMD_INTEL_BOTH
+       bool "BMC, host, and out-of-band network"
+       help
+         Allow network traffic among the BMC, host, and out-of-band
+         network.
+
+config NCSI_OEM_CMD_INTEL_BMC2NET
+       bool "BMC and out-of-band network"
+       help
+         Allow network traffic between the BMC and the out-of-band
+         network.
+
+config NCSI_OEM_CMD_INTEL_BMC2HOST
+       bool "BMC and host"
+       help
+         Allow network traffic between the BMC and the host.
+
+endchoice

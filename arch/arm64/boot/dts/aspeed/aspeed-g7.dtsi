@@ -329,6 +329,7 @@
 			#ports = <2>;
 			clocks = <&syscon0 SCU0_CLK_GATE_UHCICLK>;
 			resets = <&syscon0 SCU0_RESET_UHCI>;
+			aspeed,dma-quirk;
 			status = "disabled";
 		};
 
@@ -346,6 +347,7 @@
 			phys = <&uphy3b>;
 			phy-names = "usb3-phy";
 			dr_mode = "host";
+			tx-fifo-resize;
 			status = "disabled";
 		};
 
@@ -370,7 +372,7 @@
 			aspeed,vhub-downstream-ports = <7>;
 			aspeed,vhub-generic-endpoints = <21>;
 			pinctrl-names = "default";
-			pinctrl-0 = <&pinctrl_usb2ad0_default>;
+			pinctrl-0 = <&pinctrl_usb2ahpd0_default>;
 			aspeed,txfifo-retry-quirk;
 			status = "disabled";
 		};
@@ -404,7 +406,7 @@
 			aspeed,vhub-downstream-ports = <7>;
 			aspeed,vhub-generic-endpoints = <21>;
 			pinctrl-names = "default";
-			pinctrl-0 = <&pinctrl_usb2bd0_default>;
+			pinctrl-0 = <&pinctrl_usb2bhpd0_default>;
 			aspeed,txfifo-retry-quirk;
 			status = "disabled";
 		};
@@ -1256,7 +1258,7 @@
 
 		can0: can@14c3e000 {
 			reg = <0x0 0x14c3e000 0x0 0x2000>;
-			compatible = "aspeed,canfd";
+			compatible = "aspeed,ast2700-canfd";
 			status = "disabled";
 			clocks = <&syscon1 SCU1_CLK_GATE_CANCLK>;
 			resets = <&syscon1 SCU1_RESET_CAN>;
@@ -1407,6 +1409,7 @@
 			#ports = <2>;
 			clocks = <&syscon1 SCU1_CLK_GATE_UHCICLK>;
 			resets = <&syscon1 SCU1_RESET_UHCI>;
+			aspeed,dma-quirk;
 			status = "disabled";
 		};
 
@@ -1498,8 +1501,7 @@
 			compatible = "aspeed,ast2700-sgmii";
 			reg = <0x0 0x14c01000 0x0 0x40>;
 
-			phys = <&pcie_phy2>;
-			aspeed,scu = <&syscon1>;
+			aspeed,pcie-phy = <&pcie_phy2>;
 
 			pinctrl-names = "default";
 			pinctrl-0 = <&pinctrl_sgmii_default>;
@@ -2578,7 +2580,8 @@
 	};
 };
 
-#include "aspeed-g7-pinctrl.dtsi"
+#include "aspeed-g7-pinctrl0.dtsi"
+#include "aspeed-g7-pinctrl1.dtsi"
 
 &i2c {
 	i2c_global: i2c-global-regs@0 {
